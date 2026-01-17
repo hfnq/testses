@@ -1,0 +1,239 @@
+--=================================
+--        shmai duels
+--=================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+--==============================
+-- GUI RELOAD PROTECTION
+--==============================
+
+for _,v in pairs(player.PlayerGui:GetChildren()) do
+	if v.Name:match("^shmai_duels_") then
+		v:Destroy()
+	end
+end
+
+local GUI_ID = "shmai_duels_" .. tostring(math.random(1000,9999))
+
+--==============================
+-- GUI
+--==============================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = GUI_ID
+gui.ResetOnSpawn = false
+gui.Parent = player.PlayerGui
+
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0, 270, 0, 220)
+main.Position = UDim2.new(0.5, -135, 0.5, -110)
+main.BackgroundColor3 = Color3.fromRGB(15,15,15)
+main.BorderSizePixel = 0
+Instance.new("UICorner", main).CornerRadius = UDim.new(0,16)
+
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(160,120,255)
+stroke.Thickness = 2
+
+local title = Instance.new("TextLabel", main)
+title.Size = UDim2.new(1,0,0,34)
+title.BackgroundTransparency = 1
+title.Text = "shmai duels"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.TextColor3 = Color3.fromRGB(255,255,255)
+
+-- Dragging
+do
+	local dragging, dragStart, startPos
+	title.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			dragStart = i.Position
+			startPos = main.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(i)
+		if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+			local d = i.Position - dragStart
+			main.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + d.X,
+				startPos.Y.Scale, startPos.Y.Offset + d.Y
+			)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end)
+end
+
+local function makeButton(text, y)
+	local b = Instance.new("TextButton", main)
+	b.Size = UDim2.new(0.9,0,0,45)
+	b.Position = UDim2.new(0.05,0,0,y)
+	b.BackgroundColor3 = Color3.fromRGB(25,25,25)
+	b.Text = text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 15
+	b.TextColor3 = Color3.fromRGB(200,160,255)
+	b.AutoButtonColor = false
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0,12)
+	return b
+end
+
+local speedBtn  = makeButton("Speed Boost: Off", 40)
+local desyncBtn = makeButton("Desync: Off", 90)
+local jumpBtn   = makeButton("Infinite Jump: Off", 140)
+
+--==============================
+-- SPEED BOOST (ENGINE ONLY)
+--==============================
+
+local SPEED = 27.5
+local speedEnabled = false
+local speedConn
+
+local function startSpeed()
+	if speedConn then return end
+	speedConn = RunService.RenderStepped:Connect(function()
+		local char = player.Character
+		if not char then return end
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum then return end
+
+		local dir = hum.MoveDirection
+		if dir.Magnitude > 0 then
+			hrp.AssemblyLinearVelocity = Vector3.new(
+				dir.X * SPEED,
+				hrp.AssemblyLinearVelocity.Y,
+				dir.Z * SPEED
+			)
+		end
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+local function stopSpeed()
+	if speedConn then
+		speedConn:Disconnect()
+		speedConn = nil
+	end
+end
+
+speedBtn.MouseButton1Click:Connect(function()
+	speedEnabled = not speedEnabled
+	speedBtn.Text = speedEnabled and "Speed Boost: On" or "Speed Boost: Off"
+	if speedEnabled then startSpeed() else stopSpeed() end
+end)
+
+--==============================
+-- DESYNC (FAST FLAGS)
+--==============================
+
+local desyncEnabled = false
+
+local FFlags = {
+	GameNetPVHeaderRotationalVelocityZeroCutoffExponent = -5000,
+	LargeReplicatorWrite5 = true,
+	LargeReplicatorEnabled9 = true,
+	AngularVelociryLimit = 360,
+	S2PhysicsSenderRate = 15000,
+	MaxDataPacketPerSend = 2147483647,
+	PhysicsSenderMaxBandwidthBps = 20000,
+	StreamJobNOUVolumeCap = 2147483647,
+	WorldStepMax = 30
+}
+
+local function respawn(plr)
+	local char = plr.Character
+	if char then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then hum:ChangeState(Enum.HumanoidStateType.Dead) end
+	end
+end
+
+desyncBtn.MouseButton1Click:Connect(function()
+	desyncEnabled = not desyncEnabled
+	desyncBtn.Text = desyncEnabled and "Desync: On" or "Desync: Off"
+
+	if desyncEnabled then
+		for k,v in pairs(FFlags) do
+			pcall(function()
+				setfflag(tostring(k), tostring(v))
+			end)
+		end
+		respawn(player)
+	end
+end)
+
+--==============================
+-- INFINITE JUMP (FLOAT STYLE)
+--==============================
+
+--==============================
+-- INFINITE JUMP (SMOOTH VELOCITY)
+--==============================
+
+local jumpEnabled = false
+
+local JUMP_POWER = 60     -- initial upward boost
+local FLOAT_FORCE = 8      -- how floaty it feels
+local FLOAT_TIME = 0.35    -- float duration
+
+local function getChar()
+	local char = player.Character
+	if not char then return end
+	return char, char:FindFirstChild("HumanoidRootPart")
+end
+
+UserInputService.JumpRequest:Connect(function()
+	if not jumpEnabled then return end
+
+	local char, hrp = getChar()
+	if not hrp then return end
+
+	-- preserve horizontal velocity
+	local vel = hrp.AssemblyLinearVelocity
+
+	-- initial jump push
+	hrp.AssemblyLinearVelocity = Vector3.new(
+		vel.X,
+		math.max(vel.Y, JUMP_POWER),
+		vel.Z
+	)
+
+	-- smooth float
+	local start = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		if not jumpEnabled or not hrp.Parent then
+			conn:Disconnect()
+			return
+		end
+
+		if os.clock() - start > FLOAT_TIME then
+			conn:Disconnect()
+			return
+		end
+
+		local v = hrp.AssemblyLinearVelocity
+		hrp.AssemblyLinearVelocity = Vector3.new(
+			v.X,
+			math.max(v.Y, FLOAT_FORCE),
+			v.Z
+		)
+	end)
+end)
+
+jumpBtn.MouseButton1Click:Connect(function()
+	jumpEnabled = not jumpEnabled
+	jumpBtn.Text = jumpEnabled and "Infinite Jump: On" or "Infinite Jump: Off"
+end)
